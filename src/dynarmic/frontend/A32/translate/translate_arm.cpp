@@ -19,6 +19,24 @@
 
 namespace Dynarmic::A32 {
 
+// Data processing without S, not writing PC, outside the MRS/MSR/MOVW/MOVT
+// space, and not a multiply or extra load/store. Register-shifted forms
+// that name PC are unpredictable and keep the generic conditional path.
+static bool InlinePredicable(u32 op) {
+    if ((op >> 28) >= 0xe || (op & 0x0c000000) != 0 || (op & (1u << 20)) != 0)
+        return false;
+    const u32 opcode = (op >> 21) & 0xf;
+    if ((opcode >= 8 && opcode <= 11) || ((op >> 12) & 0xf) == 15)
+        return false;
+    if (!(op & 0x02000000)) {
+        if ((op & 0x90) == 0x90)
+            return false;
+        if ((op & 0x10) && (((op >> 16) & 15) == 15 || (op & 15) == 15 || ((op >> 8) & 15) == 15))
+            return false;
+    }
+    return true;
+}
+
 IR::Block TranslateArm(LocationDescriptor descriptor, TranslateCallbacks* tcb, const TranslationOptions& options) {
     const bool single_step = descriptor.SingleStepping();
 
@@ -46,7 +64,10 @@ IR::Block TranslateArm(LocationDescriptor descriptor, TranslateCallbacks* tcb, c
             } else if (const auto asimd_decoder = DecodeASIMD<TranslatorVisitor>(*arm_instruction)) {
                 should_continue = asimd_decoder->get().call(visitor, *arm_instruction);
             } else if (const auto decoder = DecodeArm<TranslatorVisitor>(*arm_instruction)) {
+                visitor.inline_predicable = InlinePredicable(*arm_instruction);
                 should_continue = decoder->get().call(visitor, *arm_instruction);
+                visitor.inline_predicable = false;
+                visitor.ir.register_predicate.reset();
             } else {
                 should_continue = visitor.arm_UDF();
             }

@@ -62,6 +62,11 @@ bool IsConditionPassed(TranslatorVisitor& v, IR::Cond cond) {
 
     // non-AL cond
 
+    if (v.inline_predicable) {
+        v.ir.register_predicate = cond;
+        return true;
+    }
+
     if (!v.ir.block.empty()) {
         // We've already emitted instructions. Quit for now, we'll make a new block here later.
         v.cond_state = ConditionalState::Break;

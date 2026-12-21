@@ -5,6 +5,7 @@
 
 #pragma once
 
+#include <optional>
 #include <utility>
 
 #include <mcl/stdint.hpp>
@@ -32,6 +33,11 @@ public:
             : IR::IREmitter(block), current_location(descriptor), arch_version(arch_version) {}
 
     LocationDescriptor current_location;
+
+    /// When set, register writes keep the old value unless the condition
+    /// passes. Lets a predicated data-processing instruction stay in the
+    /// current block instead of starting a conditional one.
+    std::optional<IR::Cond> register_predicate;
 
     size_t ArchVersion() const;
 

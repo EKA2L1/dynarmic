@@ -32,6 +32,11 @@ struct TranslatorVisitor final {
 
     size_t current_instruction_size;
 
+    /// The ARM instruction being translated only writes a general register
+    /// other than PC and touches neither flags nor memory: a failing
+    /// condition can be expressed as a select instead of a block split.
+    bool inline_predicable = false;
+
     bool ArmConditionPassed(Cond cond);
     bool ThumbConditionPassed();
     bool VFPConditionPassed(Cond cond);

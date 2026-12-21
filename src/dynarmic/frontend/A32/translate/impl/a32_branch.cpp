@@ -11,12 +11,23 @@ namespace Dynarmic::A32 {
 
 // B <label>
 bool TranslatorVisitor::arm_B(Cond cond, Imm<24> imm24) {
+    const u32 imm32 = mcl::bit::sign_extend<26, u32>(imm24.ZeroExtend() << 2) + 8;
+    const auto new_location = ir.current_location.AdvancePC(imm32);
+
+    // End the block with a two-way terminal, as Thumb B<cond> does,
+    // instead of splitting a one-instruction conditional block off it.
+    // A block that is itself conditional keeps the generic handling.
+    if (cond != Cond::AL && cond != Cond::NV &&
+        (cond_state == ConditionalState::None || cond_state == ConditionalState::Trailing)) {
+        const auto next_location = ir.current_location.AdvancePC(4);
+        ir.SetTerm(IR::Term::If{cond, IR::Term::LinkBlock{new_location}, IR::Term::LinkBlock{next_location}});
+        return false;
+    }
+
     if (!ArmConditionPassed(cond)) {
         return true;
     }
 
-    const u32 imm32 = mcl::bit::sign_extend<26, u32>(imm24.ZeroExtend() << 2) + 8;
-    const auto new_location = ir.current_location.AdvancePC(imm32);
     ir.SetTerm(IR::Term::LinkBlock{new_location});
     return false;
 }

@@ -71,6 +71,11 @@ IR::U128 IREmitter::GetVector(ExtReg reg) {
 
 void IREmitter::SetRegister(const Reg reg, const IR::U32& value) {
     ASSERT(reg != A32::Reg::PC);
+    if (register_predicate) {
+        const IR::U32 kept = ConditionalSelect(*register_predicate, value, GetRegister(reg));
+        Inst(Opcode::A32SetRegister, IR::Value(reg), kept);
+        return;
+    }
     Inst(Opcode::A32SetRegister, IR::Value(reg), value);
 }
 
