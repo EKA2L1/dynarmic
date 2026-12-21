@@ -103,7 +103,7 @@ EmittedBlockInfo AddressSpace::Emit(IR::Block block) {
 
     UnprotectCodeMemory();
 
-    EmittedBlockInfo block_info = EmitArm64(code, std::move(block), GetEmitConfig(), fastmem_manager);
+    EmittedBlockInfo block_info = EmitArm64(code, block, GetEmitConfig(), fastmem_manager);
 
     ASSERT(block_entries.insert({block.Location(), block_info.entry_point}).second);
     ASSERT(reverse_block_entries.insert({block_info.entry_point, block.Location()}).second);
@@ -224,6 +224,9 @@ void AddressSpace::Link(EmittedBlockInfo& block_info) {
             break;
         case LinkTarget::ExclusiveWriteMemory128:
             c.BL(prelude_info.exclusive_write_memory_128);
+            break;
+        case LinkTarget::A32InterpreterFallback:
+            c.BL(prelude_info.interpreter_fallback);
             break;
         case LinkTarget::CallSVC:
             c.BL(prelude_info.call_svc);

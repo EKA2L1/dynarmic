@@ -181,6 +181,16 @@ IR::Block A32AddressSpace::GenerateIR(IR::LocationDescriptor descriptor) const {
     return ir_block;
 }
 
+void A32AddressSpace::InvalidateBasicBlocks(const tsl::robin_set<IR::LocationDescriptor>& descriptors) {
+    for (const auto& descriptor : descriptors) {
+        auto& entry = dispatch[DispatchIndex(descriptor.Value())];
+        if (entry.tag == descriptor.Value()) {
+            entry = {};
+        }
+    }
+    AddressSpace::InvalidateBasicBlocks(descriptors);
+}
+
 void A32AddressSpace::InvalidateCacheRanges(const boost::icl::interval_set<u32>& ranges) {
     InvalidateBasicBlocks(block_ranges.InvalidateRanges(ranges));
 }
@@ -214,6 +224,7 @@ void A32AddressSpace::EmitPrelude() {
     prelude_info.exclusive_write_memory_16 = EmitExclusiveWriteCallTrampoline<&A32::UserCallbacks::MemoryWriteExclusive16, u16>(code, conf);
     prelude_info.exclusive_write_memory_32 = EmitExclusiveWriteCallTrampoline<&A32::UserCallbacks::MemoryWriteExclusive32, u32>(code, conf);
     prelude_info.exclusive_write_memory_64 = EmitExclusiveWriteCallTrampoline<&A32::UserCallbacks::MemoryWriteExclusive64, u64>(code, conf);
+    prelude_info.interpreter_fallback = EmitCallTrampoline<&A32::UserCallbacks::InterpreterFallback>(code, conf.callbacks);
     prelude_info.call_svc = EmitCallTrampoline<&A32::UserCallbacks::CallSVC>(code, conf.callbacks);
     prelude_info.exception_raised = EmitCallTrampoline<&A32::UserCallbacks::ExceptionRaised>(code, conf.callbacks);
     prelude_info.isb_raised = EmitCallTrampoline<&A32::UserCallbacks::InstructionSynchronizationBarrierRaised>(code, conf.callbacks);
@@ -316,6 +327,25 @@ void A32AddressSpace::EmitPrelude() {
             code.B(LE, return_from_run_code);
         }
 
+        // Check the complete location descriptor (including Thumb and
+        // FPSCR) before taking an indirect branch without a C++ lookup.
+        if (conf.HasOptimization(OptimizationFlag::FastDispatch)) {
+            static_assert(offsetof(A32JitState, regs) + 16 * sizeof(u32) == offsetof(A32JitState, upper_location_descriptor));
+            static_assert(sizeof(DispatchEntry) == 16);
+            oaknut::Label miss;
+            code.LDUR(X0, Xstate, offsetof(A32JitState, regs) + 15 * sizeof(u32));
+            code.EOR(W1, W0, W0, LSR, dispatch_bits);
+            code.UBFX(W1, W1, 1, dispatch_bits);
+            code.MOV(X2, mcl::bit_cast<u64>(dispatch.data()));
+            code.ADD(X2, X2, X1, LSL, 4);
+            code.LDP(X1, X2, X2);
+            code.CMP(X1, X0);
+            code.B(NE, miss);
+            code.CBZ(X2, miss);
+            code.BR(X2);
+            code.l(miss);
+        }
+
         code.LDR(X0, l_this);
         code.MOV(X1, Xstate);
         code.LDR(Xscratch0, l_addr);
@@ -323,7 +353,12 @@ void A32AddressSpace::EmitPrelude() {
         code.BR(X0);
 
         const auto fn = [](A32AddressSpace& self, A32JitState& context) -> CodePtr {
-            return self.GetOrEmit(context.GetLocationDescriptor());
+            const auto location = context.GetLocationDescriptor();
+            const auto entry_point = self.GetOrEmit(location);
+            if (self.conf.HasOptimization(OptimizationFlag::FastDispatch)) {
+                self.dispatch[DispatchIndex(location.Value())] = {location.Value(), entry_point};
+            }
+            return entry_point;
         };
 
         code.align(8);
@@ -398,6 +433,7 @@ EmitConfig A32AddressSpace::GetEmitConfig() {
 
         .wall_clock_cntpct = conf.wall_clock_cntpct,
         .enable_cycle_counting = conf.enable_cycle_counting,
+        .block_profile = conf.block_profile,
 
         .always_little_endian = conf.always_little_endian,
 
@@ -417,11 +453,21 @@ EmitConfig A32AddressSpace::GetEmitConfig() {
     };
 }
 
-void A32AddressSpace::RegisterNewBasicBlock(const IR::Block& block, const EmittedBlockInfo&) {
+void A32AddressSpace::RegisterNewBasicBlock(const IR::Block& block, const EmittedBlockInfo& info) {
+    if (auto* profile = conf.block_profile; profile && profile->emitted) {
+        profile->emitted(profile->context, block.Location().Value(),
+                         reinterpret_cast<std::uintptr_t>(info.entry_point), info.size);
+    }
     const A32::LocationDescriptor descriptor{block.Location()};
     const A32::LocationDescriptor end_location{block.EndLocation()};
     const auto range = boost::icl::discrete_interval<u32>::closed(descriptor.PC(), end_location.PC() - 1);
     block_ranges.AddRange(range, descriptor);
+    // Folded literal reads: invalidating that memory drops the block too.
+    // A leftover extent can at worst retire a later block at this
+    // descriptor, which is then recompiled.
+    for (const auto& [lo, hi] : block.ConstantReads()) {
+        block_ranges.AddRange(boost::icl::discrete_interval<u32>::closed(lo, hi), descriptor);
+    }
 }
 
 }  // namespace Dynarmic::Backend::Arm64

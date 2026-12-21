@@ -120,6 +120,18 @@ struct UserCallbacks : public TranslateCallbacks {
     std::uint64_t GetTicksForCode(bool /*is_thumb*/, VAddr /*vaddr*/, std::uint32_t /*instruction*/) override { return 1; }
 };
 
+// Optional A64 backend diagnostic. The callback runs at translation time.
+// Both the gate and returned counters must have stable addresses for the
+// lifetime of the generated code and belong to one execution thread.
+struct BlockProfile {
+    void* context{};
+    const std::uint8_t* enabled{};
+    std::uint64_t* (*counter)(void*, std::uint64_t location, size_t ticks, bool failed){};
+    // Optional map for a host sampling profiler. This runs only at code
+    // publication and is independent of the execution counter above.
+    void (*emitted)(void*, std::uint64_t location, std::uintptr_t host_pc, size_t bytes){};
+};
+
 struct UserConfig {
     UserCallbacks* callbacks;
 
@@ -239,6 +251,7 @@ struct UserConfig {
     /// This option allows you to disable cycle counting. If this is set to false,
     /// AddTicks and GetTicksRemaining are never called, and no cycle counting is done.
     bool enable_cycle_counting = true;
+    const BlockProfile* block_profile = nullptr;
 
     /// This option relates to the CPSR.E flag. Enabling this option disables modification
     /// of CPSR.E by the emulated program, forcing it to 0.

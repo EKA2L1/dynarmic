@@ -5,10 +5,13 @@
 
 #pragma once
 
+#include <algorithm>
 #include <initializer_list>
 #include <memory>
 #include <optional>
 #include <string>
+#include <utility>
+#include <vector>
 
 #include <mcl/container/intrusive_list.hpp>
 #include <mcl/stdint.hpp>
@@ -134,12 +137,29 @@ public:
     /// Determines whether or not this basic block has a terminal instruction.
     bool HasTerminal() const;
 
+    /// Records a guest address range [lo, hi] whose contents were folded
+    /// into this block, so invalidating that memory also drops the block.
+    /// Each range is registered on its own: folded data can be far from
+    /// the code, and one hull would widen every invalidation search.
+    void NoteConstantRead(u32 lo, u32 hi) {
+        for (auto& r : constant_reads) {
+            if (lo <= r.second + 1 && hi + 1 >= r.first) {
+                r.first = std::min(r.first, lo);
+                r.second = std::max(r.second, hi);
+                return;
+            }
+        }
+        constant_reads.emplace_back(lo, hi);
+    }
+    const std::vector<std::pair<u32, u32>>& ConstantReads() const { return constant_reads; }
+
     /// Gets a mutable reference to the cycle count for this basic block.
     size_t& CycleCount();
     /// Gets an immutable reference to the cycle count for this basic block.
     const size_t& CycleCount() const;
 
 private:
+    std::vector<std::pair<u32, u32>> constant_reads;
     /// Description of the starting location of this block
     LocationDescriptor location;
     /// Description of the end location of this block

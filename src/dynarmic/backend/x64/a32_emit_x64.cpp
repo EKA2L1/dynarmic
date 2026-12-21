@@ -174,6 +174,12 @@ A32EmitX64::BlockDescriptor A32EmitX64::Emit(IR::Block& block) {
 
     const auto range = boost::icl::discrete_interval<u32>::closed(descriptor.PC(), end_location.PC() - 1);
     block_ranges.AddRange(range, descriptor);
+    // Folded literal reads: invalidating that memory drops the block too.
+    // A leftover extent can at worst retire a later block at this
+    // descriptor, which is then recompiled.
+    for (const auto& [lo, hi] : block.ConstantReads()) {
+        block_ranges.AddRange(boost::icl::discrete_interval<u32>::closed(lo, hi), descriptor);
+    }
 
     return RegisterBlock(descriptor, entrypoint, size);
 }

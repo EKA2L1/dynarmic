@@ -39,9 +39,9 @@ public:
 
     CodePtr GetOrEmit(IR::LocationDescriptor descriptor);
 
-    void InvalidateBasicBlocks(const tsl::robin_set<IR::LocationDescriptor>& descriptors);
+    virtual void InvalidateBasicBlocks(const tsl::robin_set<IR::LocationDescriptor>& descriptors);
 
-    void ClearCache();
+    virtual void ClearCache();
 
 protected:
     virtual EmitConfig GetEmitConfig() = 0;
@@ -122,6 +122,7 @@ protected:
         void* exclusive_write_memory_128;
 
         void* call_svc;
+        void* interpreter_fallback = nullptr;
         void* exception_raised;
         void* dc_raised;
         void* ic_raised;

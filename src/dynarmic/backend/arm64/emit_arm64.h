@@ -23,6 +23,10 @@ struct CodeGenerator;
 struct Label;
 }  // namespace oaknut
 
+namespace Dynarmic::A32 {
+struct BlockProfile;
+}
+
 namespace Dynarmic::FP {
 class FPCR;
 }  // namespace Dynarmic::FP
@@ -74,6 +78,7 @@ enum class LinkTarget {
     ExclusiveWriteMemory64,
     ExclusiveWriteMemory128,
     CallSVC,
+    A32InterpreterFallback,
     ExceptionRaised,
     InstructionSynchronizationBarrierRaised,
     InstructionCacheOperationRaised,
@@ -144,6 +149,7 @@ struct EmitConfig {
     // Timing
     bool wall_clock_cntpct;
     bool enable_cycle_counting;
+    const A32::BlockProfile* block_profile = nullptr;
 
     // Endianness
     bool always_little_endian;
@@ -167,7 +173,7 @@ struct EmitConfig {
     bool very_verbose_debugging_output;
 };
 
-EmittedBlockInfo EmitArm64(oaknut::CodeGenerator& code, IR::Block block, const EmitConfig& emit_conf, FastmemManager& fastmem_manager);
+EmittedBlockInfo EmitArm64(oaknut::CodeGenerator& code, IR::Block& block, const EmitConfig& emit_conf, FastmemManager& fastmem_manager);
 
 template<IR::Opcode op>
 void EmitIR(oaknut::CodeGenerator& code, EmitContext& ctx, IR::Inst* inst);

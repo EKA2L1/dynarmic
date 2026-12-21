@@ -33,8 +33,18 @@ oaknut::Label EmitA32Cond(oaknut::CodeGenerator& code, EmitContext&, IR::Cond co
 
 void EmitA32Terminal(oaknut::CodeGenerator& code, EmitContext& ctx, IR::Term::Terminal terminal, IR::LocationDescriptor initial_location, bool is_single_step);
 
-void EmitA32Terminal(oaknut::CodeGenerator&, EmitContext&, IR::Term::Interpret, IR::LocationDescriptor, bool) {
-    ASSERT_FALSE("Interpret should never be emitted.");
+static void EmitSetUpperLocationDescriptor(oaknut::CodeGenerator&, EmitContext&, IR::LocationDescriptor, IR::LocationDescriptor);
+
+void EmitA32Terminal(oaknut::CodeGenerator& code, EmitContext& ctx, IR::Term::Interpret terminal, IR::LocationDescriptor initial, bool) {
+    // The block's cycle count was charged before entering this terminal.
+    // Commit the PC and mode before invoking the interpreter, and resume
+    // from the state returned by the callback on the next Run/Step.
+    EmitSetUpperLocationDescriptor(code, ctx, terminal.next, initial);
+    code.MOV(W1, A32::LocationDescriptor{terminal.next}.PC());
+    code.STR(W1, Xstate, offsetof(A32JitState, regs) + sizeof(u32) * 15);
+    code.MOV(X2, static_cast<u64>(terminal.num_instructions));
+    EmitRelocation(code, ctx, LinkTarget::A32InterpreterFallback);
+    EmitRelocation(code, ctx, LinkTarget::ReturnFromRunCode);
 }
 
 void EmitA32Terminal(oaknut::CodeGenerator& code, EmitContext& ctx, IR::Term::ReturnToDispatch, IR::LocationDescriptor, bool) {

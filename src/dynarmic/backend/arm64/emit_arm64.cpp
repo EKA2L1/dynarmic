@@ -12,6 +12,7 @@
 #include "dynarmic/backend/arm64/fpsr_manager.h"
 #include "dynarmic/backend/arm64/reg_alloc.h"
 #include "dynarmic/backend/arm64/verbose_debugging_output.h"
+#include "dynarmic/interface/A32/config.h"
 #include "dynarmic/ir/basic_block.h"
 #include "dynarmic/ir/microinstruction.h"
 #include "dynarmic/ir/opcodes.h"
@@ -175,12 +176,29 @@ void EmitIR<IR::Opcode::NZCVFromPackedFlags>(oaknut::CodeGenerator&, EmitContext
     ctx.reg_alloc.DefineAsExisting(inst, args[0]);
 }
 
-static void EmitAddCycles(oaknut::CodeGenerator& code, EmitContext& ctx, size_t cycles_to_add) {
+static void EmitAddCycles(oaknut::CodeGenerator& code, EmitContext& ctx, size_t cycles_to_add, bool failed = false) {
     if (!ctx.conf.enable_cycle_counting) {
         return;
     }
     if (cycles_to_add == 0) {
         return;
+    }
+
+    // Account at precisely the same sites as the normal tick debit. Do
+    // not clobber NZCV, even on the condition-failed arm. A null profile
+    // produces no instrumentation or extra branches in generated code.
+    if (auto* profile = ctx.conf.block_profile; profile && profile->counter && profile->enabled) {
+        if (auto* counter = profile->counter(profile->context, ctx.block.Location().Value(), cycles_to_add, failed)) {
+            oaknut::Label disabled;
+            code.MOV(Xscratch0, reinterpret_cast<uintptr_t>(profile->enabled));
+            code.LDRB(Wscratch0, Xscratch0);
+            code.CBZ(Wscratch0, disabled);
+            code.MOV(Xscratch0, reinterpret_cast<uintptr_t>(counter));
+            code.LDR(Xscratch1, Xscratch0);
+            code.ADD(Xscratch1, Xscratch1, 1);
+            code.STR(Xscratch1, Xscratch0);
+            code.l(disabled);
+        }
     }
 
     if (oaknut::AddSubImm::is_valid(cycles_to_add)) {
@@ -191,7 +209,7 @@ static void EmitAddCycles(oaknut::CodeGenerator& code, EmitContext& ctx, size_t 
     }
 }
 
-EmittedBlockInfo EmitArm64(oaknut::CodeGenerator& code, IR::Block block, const EmitConfig& conf, FastmemManager& fastmem_manager) {
+EmittedBlockInfo EmitArm64(oaknut::CodeGenerator& code, IR::Block& block, const EmitConfig& conf, FastmemManager& fastmem_manager) {
     if (conf.very_verbose_debugging_output) {
         std::puts(IR::DumpBlock(block).c_str());
     }
@@ -211,7 +229,7 @@ EmittedBlockInfo EmitArm64(oaknut::CodeGenerator& code, IR::Block block, const E
         oaknut::Label pass;
 
         pass = conf.emit_cond(code, ctx, ctx.block.GetCondition());
-        EmitAddCycles(code, ctx, ctx.block.ConditionFailedCycleCount());
+        EmitAddCycles(code, ctx, ctx.block.ConditionFailedCycleCount(), true);
         conf.emit_condition_failed_terminal(code, ctx);
 
         code.l(pass);
