@@ -141,6 +141,10 @@ void CallbackOnlyEmitReadMemory(oaknut::CodeGenerator& code, EmitContext& ctx, I
         code.DMB(oaknut::BarrierOp::ISH);
     }
 
+    oaknut::Label end;
+    ctx.conf.emit_check_memory_abort(code, ctx, inst, end);
+    code.l(end);
+
     if constexpr (bitsize == 128) {
         code.MOV(Q8.B16(), Q0.B16());
         ctx.reg_alloc.DefineAsRegister(inst, Q8);
@@ -183,6 +187,10 @@ void CallbackOnlyEmitWriteMemory(oaknut::CodeGenerator& code, EmitContext& ctx, 
     if (ordered) {
         code.DMB(oaknut::BarrierOp::ISH);
     }
+
+    oaknut::Label end;
+    ctx.conf.emit_check_memory_abort(code, ctx, inst, end);
+    code.l(end);
 }
 
 template<size_t bitsize>
